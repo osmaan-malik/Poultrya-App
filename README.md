@@ -10,6 +10,9 @@ Stack: static HTML + one Vercel serverless function (api/rpc.js) + Supabase Post
 2. SQL Editor -> paste `supabase/schema.sql` -> Run.
 3. Project Settings -> API: copy the **Project URL** and the **service_role** key (keep it secret).
 
+### 1b. Stock module (run after schema.sql)
+SQL Editor -> paste `supabase/stock.sql` -> Run. Adds suppliers, purchases and the daily stock view.
+
 ### 2. Vercel (free)
 1. Put this folder in a GitHub repo and import it in Vercel (or run `npx vercel` in this folder).
 2. Add Environment Variables:
@@ -20,6 +23,13 @@ Stack: static HTML + one Vercel serverless function (api/rpc.js) + Supabase Post
 3. Deploy, open the URL on mobile, then "Add to Home Screen".
 
 If you want a PIN of a different length, change `PIN_LEN` at the top of the script in index.html.
+
+## Stock management
+- **اسٹاک tab -> روزانہ اسٹاک:** pick a date, tap "+ خریداری" to record chicken bought (supplier/farm, kg, rate, cash paid) or "+ کمی / ضائع" for shrinkage/dead stock.
+- Closing stock = opening + bought - wastage - sold (sales come from the bills automatically). The new-bill screen shows current stock and what remains after the bill.
+- Shows average buy rate, average sale rate, margin per kg and an estimated profit (based on that day's average buy rate).
+- **سپلائر / فارم:** supplier list with amount still payable; record payments by adding an entry with weight blank.
+- Works offline and syncs like the rest of the app.
 
 ## Offline mode
 - Open the app once online (twice for the Urdu font to be cached), then "Add to Home Screen". After that it opens with no network.

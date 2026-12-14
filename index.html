@@ -112,6 +112,8 @@ nav button.on svg{transform:translateY(-2px) scale(1.18)}
 #inv .note{font-size:11px;color:#444;margin-top:6px;line-height:1.5}
 #inv .bar{text-align:center;margin-top:8px}
 #toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#0b2154;color:#fff;padding:9px 18px;border-radius:22px;z-index:30;display:none;box-shadow:0 10px 24px rgba(0,0,0,.3);animation:toastin .3s}
+.seg{display:flex;background:var(--hd);border-radius:16px;padding:4px;margin-bottom:12px}.seg button{flex:1;border:0;background:transparent;border-radius:12px;padding:8px;color:var(--mut)}.seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow);font-weight:700}
+.big2{font-size:36px;font-weight:800;line-height:1.3}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{body *{visibility:hidden}#inv,#inv *{visibility:visible}#inv{position:absolute;left:0;top:0}}
 </style>
@@ -143,16 +145,17 @@ var today=new Date().toISOString().slice(0,10);
 
 /* ---------- local store (offline cache + outbox) ---------- */
 var LS="ma_poultry_db_v2";
-var DB={shops:[],bills:[],box:[],dev:"",seen:false};
+var DB={shops:[],bills:[],suppliers:[],purchases:[],stock:[],box:[],dev:"",seen:false};
 try{DB=Object.assign(DB,JSON.parse(localStorage.getItem(LS)||"{}"))}catch(e){}
 if(!DB.dev)DB.dev=String.fromCharCode(65+Math.random()*26|0)+String.fromCharCode(65+Math.random()*26|0);
-var S={shops:DB.shops,bills:DB.bills,tab:"new",date:today,all:false,q:"",pin:"",cur:null,delArm:null,
+var S={shops:DB.shops,bills:DB.bills,sup:DB.suppliers,pur:DB.purchases,stock:DB.stock,stView:"day",stDate:today,tab:"new",date:today,all:false,q:"",pin:"",cur:null,delArm:null,
  F:{date:today,shop:"",weight:"",rate:"",recv:""}};
-function persist(){DB.shops=S.shops;DB.bills=S.bills;try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){toast("ڈیٹا فون میں محفوظ نہیں ہو سکا")}}
+function persist(){DB.shops=S.shops;DB.bills=S.bills;DB.suppliers=S.sup;DB.purchases=S.pur;DB.stock=S.stock;try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){toast("ڈیٹا فون میں محفوظ نہیں ہو سکا")}}
 function uid(){return crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==="x"?r:(r&3|8)).toString(16)})}
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function n(v){return Number(v)||0}
+function fmtk(v){return(Math.round(n(v)*10)/10).toLocaleString("en-US")}
 function fmt(v){return Math.round(n(v)).toLocaleString("en-US")}
 function dfmt(d){var p=String(d).split("-");return p[2]+"-"+p[1]+"-"+p[0].slice(2)}
 function cls(b){return n(b)>0?"pos":"zero"}
@@ -199,7 +202,7 @@ async function flush(){
   }
  }finally{flushing=false}
  if(failed)toast(failed+" اندراج سرور نے قبول نہیں کیے");
- if(did&&!DB.box.length){try{await loadShops();await loadBills()}catch(e){}}
+ if(did&&!DB.box.length){try{await loadShops();await loadBills();await loadStock();await loadSuppliers()}catch(e){}}
  updNet();
  if(!$("sheet").classList.contains("show")&&!/INPUT|SELECT/.test((document.activeElement||{}).tagName||""))render();
 }
@@ -251,7 +254,7 @@ async function boot(){
  $("login").hidden=true;$("app").hidden=false;
  if(sh&&!DB.box.length){S.shops=sh;persist()}
  updNet();render(true);
- await flush();await loadBills().catch(function(){});render();
+ await flush();await Promise.all([loadBills(),loadStock(),loadSuppliers()].map(function(p){return p.catch(function(){})}));render();
 }
 
 /* ---------- views ---------- */
@@ -260,7 +263,8 @@ var ICON={plus:SV+'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></sv
  bill:SV+'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>',
  users:SV+'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14c2.5.3 4 2 4 5"/></svg>',
  scan:SV+'<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M7 12h10"/></svg>'};
-var TABS=[["new",ICON.plus,"نیا بل"],["bills",ICON.bill,"بل"],["shops",ICON.users,"دکاندار"]];
+ICON.box=SV+'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>';
+var TABS=[["new",ICON.plus,"نیا بل"],["bills",ICON.bill,"بل"],["stock",ICON.box,"اسٹاک"],["shops",ICON.users,"دکاندار"]];
 $("nav").innerHTML=TABS.map(function(t){return '<button type="button" data-tab="'+t[0]+'">'+t[1]+t[2]+"</button>"}).join("");
 function countAll(){
  var red=matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -273,12 +277,13 @@ function render(anim){
  Array.prototype.forEach.call($("nav").children,function(b){b.classList.toggle("on",b.getAttribute("data-tab")===S.tab)});
  $("ttl").textContent=TABS.find(function(t){return t[0]===S.tab})[2];
  var pg=$("pg");pg.className="pg"+(anim?" anim":"");
- pg.innerHTML=S.tab==="new"?vNew():S.tab==="bills"?vBills():vShops();
+ pg.innerHTML=S.tab==="new"?vNew():S.tab==="bills"?vBills():S.tab==="stock"?vStock():vShops();
  if(S.tab==="new")updSum();
  if(anim)countAll();
 }
 $("nav").addEventListener("click",async function(e){var t=e.target.closest("[data-tab]");if(!t)return;S.tab=t.getAttribute("data-tab");render(true);
  if(S.tab==="bills"){await loadBills().catch(function(){});if(S.tab==="bills")render()}
+ if(S.tab==="stock"){await Promise.all([loadStock(),loadSuppliers(),loadPurchases(S.stDate)].map(function(p){return p.catch(function(){})}));if(S.tab==="stock")render()}
  if(S.tab==="shops"){await loadShops().catch(function(){});if(S.tab==="shops")render()}});
 
 function vNew(){
@@ -292,7 +297,7 @@ function vNew(){
 }
 function updSum(){
  var F=S.F,sh=shopOf(F.shop),prev=sh?n(sh.balance):0,amt=n(F.weight)*n(F.rate),bal=prev+amt-n(F.recv);
- $("sum").innerHTML='<div>سابقہ رقم<b class="n">'+fmt(prev)+'</b></div><div>آج کی رقم<b class="n">'+fmt(amt)+'</b></div><div>ٹوٹل رقم<b class="n">'+fmt(prev+amt)+'</b></div><div>بقایا رقم<b class="n '+cls(bal)+'">'+fmt(bal)+"</b></div>";
+ $("sum").innerHTML='<div>سابقہ رقم<b class="n">'+fmt(prev)+'</b></div><div>آج کی رقم<b class="n">'+fmt(amt)+'</b></div><div>ٹوٹل رقم<b class="n">'+fmt(prev+amt)+'</b></div><div>بقایا رقم<b class="n '+cls(bal)+'">'+fmt(bal)+"</b></div>"+(function(){var k=stockFor(F.date),after=k.close-n(F.weight);return '<div style="grid-column:1/-1">موجودہ اسٹاک '+fmtk(k.close)+' کلو · بل کے بعد <b class="n '+(after<0?"pos":"zero")+'" style="display:inline;font-size:18px">'+fmtk(after)+" کلو</b></div>"})();
 }
 function billList(){
  var t=S.q.trim().toLowerCase();
@@ -368,7 +373,143 @@ async function sendPdf(download){
 }
 
 /* ---------- events ---------- */
+
+/* ---------- stock & suppliers ---------- */
+function supOf(id){return S.sup.find(function(x){return x.id===id})}
+function bump(date,d){
+ var r=S.stock.find(function(x){return x.date===date});
+ if(!r){r={date:date,bought:0,bought_amt:0,waste:0,sold:0,sold_amt:0};S.stock.push(r)}
+ Object.keys(d).forEach(function(k){r[k]=n(r[k])+d[k]});
+}
+function stockFor(date){
+ var open=0,r={bought:0,bought_amt:0,waste:0,sold:0,sold_amt:0};
+ S.stock.forEach(function(x){if(x.date<date)open+=n(x.bought)-n(x.waste)-n(x.sold);else if(x.date===date)r=x});
+ return{open:open,r:r,close:open+n(r.bought)-n(r.waste)-n(r.sold)};
+}
+function mergeList(key,op,list,inScope){
+ var pend={};DB.box.forEach(function(o){if(o.t===op)pend[o.d.id]=1});
+ var ids={};list.forEach(function(x){ids[x.id]=x});
+ var keep=S[key].filter(function(x){return pend[x.id]||!inScope(x)||ids[x.id]}).map(function(x){return ids[x.id]||x});
+ list.forEach(function(x){if(!keep.some(function(y){return y.id===x.id}))keep.push(x)});
+ S[key]=keep;persist();
+}
+async function loadStock(){if(DB.box.length)return;try{var l=await api("stock");if(DB.box.length)return;S.stock=l;persist()}catch(e){if(!e.offline)throw e}}
+async function loadSuppliers(){if(DB.box.length)return;try{var l=await api("suppliers");if(DB.box.length)return;S.sup=l;persist()}catch(e){if(!e.offline)throw e}}
+async function loadPurchases(date){
+ if(DB.box.length)return;
+ try{var l=await api("purchases",{date:date});if(DB.box.length)return;mergeList("pur","addPurchase",l,function(p){return p.date===date})}catch(e){if(!e.offline)throw e}
+}
+function purSort(a,b){return a.date<b.date?1:a.date>b.date?-1:0}
+
+function vStock(){
+ var seg='<div class="seg"><button type="button" data-seg="day" class="'+(S.stView==="day"?"on":"")+'">روزانہ اسٹاک</button><button type="button" data-seg="sup" class="'+(S.stView==="sup"?"on":"")+'">سپلائر / فارم</button></div>';
+ return seg+(S.stView==="day"?vStockDay():vSup());
+}
+function vStockDay(){
+ var d=S.stDate,k=stockFor(d),r=k.r,bavg=n(r.bought)?n(r.bought_amt)/n(r.bought):0,savg=n(r.sold)?n(r.sold_amt)/n(r.sold):0;
+ var mg=bavg&&savg?savg-bavg:0,profit=bavg&&n(r.sold)?n(r.sold_amt)-(n(r.sold)+n(r.waste))*bavg:0;
+ var l=S.pur.filter(function(p){return p.date===d}).sort(purSort);
+ return '<div class="chips"><input type="date" id="st_date" value="'+d+'"></div>'+
+ '<div class="two" style="margin-bottom:12px"><button type="button" class="pri" data-act="buy">+ خریداری</button><button type="button" data-act="waste">+ کمی / ضائع</button></div>'+
+ '<div class="card" style="text-align:center"><div class="mut">موجودہ اسٹاک (کلو)</div><div class="big2 n '+(k.close<0?"pos":"zero")+'">'+fmtk(k.close)+'</div></div>'+
+ '<div class="card sum"><div>ابتدائی اسٹاک<b class="n">'+fmtk(k.open)+'</b></div><div>خریداری (کلو)<b class="n">'+fmtk(r.bought)+'</b></div><div>فروخت (کلو)<b class="n">'+fmtk(r.sold)+'</b></div><div>کمی / ضائع (کلو)<b class="n">'+fmtk(r.waste)+'</b></div>'+
+ '<div>اوسط خرید ریٹ<b class="n">'+(bavg?fmtk(bavg):"—")+'</b></div><div>اوسط فروخت ریٹ<b class="n">'+(savg?fmtk(savg):"—")+'</b></div>'+
+ '<div>منافع فی کلو<b class="n '+(mg<0?"pos":"zero")+'">'+(mg?fmtk(mg):"—")+'</b></div><div>اندازاً منافع<b class="n '+(profit<0?"pos":"zero")+'">'+(bavg?fmt(profit):"—")+'</b></div></div>'+
+ '<p class="mut">منافع کا اندازہ اسی دن کے اوسط خرید ریٹ سے لگایا گیا ہے۔</p>'+
+ l.map(function(p){var s=supOf(p.supplier_id),buy=p.kind!=="waste";
+  return '<div class="card item" data-pur="'+p.id+'"><div><b>'+(buy?esc(s?s.name:"؟"):"کمی / ضائع")+'</b><div class="mut n">'+fmtk(p.weight)+" کلو"+(buy&&n(p.weight)?" × "+fmtk(p.rate):"")+(p.note?" · "+esc(p.note):"")+'</div></div><div class="bal n '+(buy?"":"pos")+'">'+(isPendP(p.id)?"⏳ ":"")+(buy?fmt(p.amount):"−"+fmtk(p.weight))+"</div></div>"}).join("");
+}
+function isPendP(id){return DB.box.some(function(o){return o.t==="addPurchase"&&o.d.id===id})}
+function vSup(){
+ var tot=0;S.sup.forEach(function(x){tot+=n(x.balance)});
+ return '<div class="card sum"><div>سپلائر<b class="n" data-v="'+S.sup.length+'">'+S.sup.length+'</b></div><div>کل واجب الادا<b class="n '+cls(tot)+'" data-v="'+tot+'">'+fmt(tot)+"</b></div></div>"+
+ '<button type="button" class="big pri" id="addSup" style="margin:0 0 12px">+ نیا سپلائر / فارم</button>'+
+ S.sup.map(function(x){return '<div class="card item" data-sup="'+x.id+'"><div><b>'+esc(x.name)+'</b><div class="mut n">'+esc(x.phone||"")+'</div></div><div class="bal n '+cls(x.balance)+'">'+fmt(x.balance)+"</div></div>"}).join("");
+}
+function supForm(x){
+ return '<h3 style="margin:0">'+(x?"سپلائر کی تفصیل":"نیا سپلائر / فارم")+'</h3><label>نام</label><input id="ss_name" value="'+esc(x?x.name:"")+'"><label>فون نمبر</label><input type="tel" id="ss_phone" value="'+esc(x&&x.phone||"")+'">'+
+ (x?"":'<label>سابقہ واجب الادا رقم</label><input type="number" inputmode="decimal" id="ss_open">')+
+ '<button type="button" class="big pri" id="ss_save" data-id="'+(x?x.id:"")+'">محفوظ کریں</button>';
+}
+async function supDetail(id){
+ var x=supOf(id);if(!x)return;
+ if(!DB.box.length)try{mergeList("pur","addPurchase",await api("purchases",{supplier:id}),function(p){return p.supplier_id===id})}catch(e){}
+ var l=S.pur.filter(function(p){return p.supplier_id===id}).sort(purSort);
+ sheet(supForm(x)+'<button type="button" class="big" data-act="buy" data-sup="'+id+'">+ خریداری / ادائیگی درج کریں</button><h3>کھاتہ</h3>'+
+ (l.map(function(p){return '<div class="card item" data-pur="'+p.id+'"><div class="mut n">'+dfmt(p.date)+" · "+fmtk(p.weight)+" کلو × "+fmtk(p.rate)+'</div><div class="n">'+fmt(p.amount)+" / "+fmt(p.paid)+"</div></div>"}).join("")||'<p class="mut">کوئی اندراج نہیں</p>')+
+ '<button type="button" class="big del" id="ss_del" data-id="'+id+'">سپلائر حذف کریں</button>');
+}
+function openPurchase(kind,supId){
+ var buy=kind==="buy";
+ sheet('<h3 style="margin:0">'+(buy?"خریداری درج کریں":"کمی / ضائع درج کریں")+'</h3><label>تاریخ</label><input type="date" id="p_date" value="'+S.stDate+'">'+
+ (buy?'<label>سپلائر / فارم</label><select id="p_sup"><option value="">— منتخب کریں —</option>'+S.sup.map(function(x){return '<option value="'+x.id+'"'+(x.id===supId?" selected":"")+">"+esc(x.name)+"</option>"}).join("")+"</select>":"")+
+ '<div class="two"><div><label>وزن (کلو)</label><input type="number" inputmode="decimal" id="p_w"></div>'+(buy?'<div><label>ریٹ فی کلو</label><input type="number" inputmode="decimal" id="p_r"></div>':'<div><label>وجہ</label><input id="p_note"></div>')+"</div>"+
+ (buy?'<label>ادا کی گئی رقم</label><input type="number" inputmode="decimal" id="p_paid"><div class="card sum" style="margin-top:12px" id="psum"></div><p class="mut">صرف ادائیگی درج کرنی ہو تو وزن اور ریٹ خالی چھوڑ دیں۔</p>':"")+
+ '<button type="button" class="big pri" id="p_save" data-kind="'+kind+'">محفوظ کریں</button>');
+ if(buy)updPSum();
+}
+function updPSum(){
+ var el=$("psum");if(!el)return;
+ var x=supOf($("p_sup").value),amt=n($("p_w").value)*n($("p_r").value),pd=n($("p_paid").value),prev=x?n(x.balance):0;
+ el.innerHTML='<div>رقم<b class="n">'+fmt(amt)+'</b></div><div>ادا کیا<b class="n">'+fmt(pd)+'</b></div><div>پچھلا حساب<b class="n">'+fmt(prev)+'</b></div><div>واجب الادا<b class="n '+cls(prev+amt-pd)+'">'+fmt(prev+amt-pd)+"</b></div>";
+}
+function purDetail(id){
+ var p=S.pur.find(function(x){return x.id===id});if(!p)return;var x=supOf(p.supplier_id),buy=p.kind!=="waste";
+ sheet('<h3 style="margin:0">'+(buy?"خریداری":"کمی / ضائع")+'</h3><div class="card"><div class="n">'+dfmt(p.date)+"</div>"+(buy?"<b>"+esc(x?x.name:"؟")+"</b>":"")+
+ '<div>وزن: <span class="n">'+fmtk(p.weight)+"</span> کلو"+(buy?' · ریٹ: <span class="n">'+fmtk(p.rate)+"</span>":"")+"</div>"+
+ (buy?'<div>رقم: <span class="n">'+fmt(p.amount)+'</span> · ادا کیا: <span class="n">'+fmt(p.paid)+"</span></div>":"")+(p.note?"<div>"+esc(p.note)+"</div>":"")+"</div>"+
+ '<button type="button" class="big del" data-act="delpur" data-id="'+id+'">حذف کریں</button><button type="button" class="big" data-act="close">بند کریں</button>');
+}
+function stockInput(e){if(/^p_/.test(e.target.id))updPSum()}
+function stockChange(e){
+ if(e.target.id==="p_sup")updPSum();
+ if(e.target.id==="st_date"&&e.target.value){S.stDate=e.target.value;render();loadPurchases(S.stDate).then(function(){if(S.tab==="stock")render()}).catch(function(){})}
+}
+async function stockClick(t,id){
+ var seg=t.getAttribute&&t.getAttribute("data-seg");
+ if(seg){S.stView=seg;render(true);return true}
+ if(id==="addSup"){sheet(supForm(null));return true}
+ if(id==="ss_save"){
+  var nm=$("ss_name").value.trim();if(!nm){toast("نام لکھیں");return true}
+  var sid=t.getAttribute("data-id"),ph=$("ss_phone").value.trim();
+  if(sid){var x=supOf(sid);x.name=nm;x.phone=ph;queue("updateSupplier",{id:sid,name:nm,phone:ph})}
+  else{var o=n($("ss_open").value),y={id:uid(),name:nm,phone:ph,opening:o,balance:o};S.sup.push(y);queue("addSupplier",{id:y.id,name:nm,phone:ph,opening:o})}
+  S.sup.sort(function(a,b){return a.name.localeCompare(b.name)});persist();closeSheet();render();toast("محفوظ ہو گیا");return true}
+ if(id==="ss_del"){
+  if(S.delArm!=="x"){S.delArm="x";t.textContent="یقینی؟ تمام اندراج بھی حذف ہوں گے";return true}
+  var did=t.getAttribute("data-id");
+  S.pur.forEach(function(p){if(p.supplier_id===did)bump(p.date,{bought:-n(p.weight),bought_amt:-n(p.amount)})});
+  S.sup=S.sup.filter(function(x){return x.id!==did});S.pur=S.pur.filter(function(p){return p.supplier_id!==did});
+  queue("delSupplier",{id:did});closeSheet();render();return true}
+ var act=t.getAttribute&&t.getAttribute("data-act");
+ if(act==="buy"||act==="waste"){openPurchase(act,t.getAttribute("data-sup")||"");return true}
+ if(id==="p_save"){
+  var kind=t.getAttribute("data-kind"),buy=kind==="buy",w=n($("p_w").value),date=$("p_date").value;
+  var spid=buy?$("p_sup").value:"",rt=buy?n($("p_r").value):0,pd=buy?n($("p_paid").value):0;
+  if(!date){toast("تاریخ منتخب کریں");return true}
+  if(buy&&!spid){toast("سپلائر منتخب کریں");return true}
+  if(buy?(!w&&!pd):!w){toast(buy?"وزن یا ادا کی گئی رقم درج کریں":"وزن درج کریں");return true}
+  if(buy&&w&&!rt){toast("ریٹ درج کریں");return true}
+  var p={id:uid(),date:date,kind:kind,supplier_id:buy?spid:null,weight:w,rate:rt,amount:buy?w*rt:0,paid:pd,note:buy?"":$("p_note").value.trim()};
+  S.pur.push(p);var sp=supOf(spid);if(sp)sp.balance=n(sp.balance)+p.amount-p.paid;
+  bump(date,buy?{bought:w,bought_amt:p.amount}:{waste:w});
+  queue("addPurchase",p);S.stDate=date;closeSheet();render();toast("محفوظ ہو گیا");return true}
+ if(act==="delpur"){
+  if(S.delArm!=="p"){S.delArm="p";t.textContent="یقینی؟ حذف";return true}
+  var pid=t.getAttribute("data-id"),q=S.pur.find(function(x){return x.id===pid});
+  if(q){var s2=supOf(q.supplier_id);if(s2)s2.balance=n(s2.balance)-(n(q.amount)-n(q.paid));
+   bump(q.date,q.kind==="waste"?{waste:-n(q.weight)}:{bought:-n(q.weight),bought_amt:-n(q.amount)});
+   S.pur=S.pur.filter(function(x){return x.id!==pid})}
+  queue("delPurchase",{id:pid});closeSheet();render();return true}
+ var pe=t.closest&&t.closest("[data-pur]");
+ if(pe){S.delArm=null;purDetail(pe.getAttribute("data-pur"));return true}
+ var se=t.closest&&t.closest("[data-sup]");
+ if(se&&!act){supDetail(se.getAttribute("data-sup"));return true}
+ return false;
+}
+
 document.addEventListener("input",function(e){
+ stockInput(e);
  var i=e.target.id,F=S.F;
  if(i==="f_date")F.date=e.target.value;
  else if(i==="f_weight"){F.weight=e.target.value;updSum()}
@@ -377,6 +518,7 @@ document.addEventListener("input",function(e){
  else if(i==="q_text"){S.q=e.target.value;$("list").innerHTML=billList()}
 });
 document.addEventListener("change",async function(e){
+ stockChange(e);
  var i=e.target.id;
  if(i==="f_shop"){S.F.shop=e.target.value;updSum()}
  else if(i==="q_date"){S.date=e.target.value;$("list").innerHTML=billList();await loadBills().catch(function(){});$("list").innerHTML=billList()}
@@ -405,6 +547,7 @@ async function stopScan(){var c=scanner;scanner=null;if(c){try{await c.stop()}ca
 document.addEventListener("click",async function(e){
  var t=e.target,id=t.id;
  try{
+ if(await stockClick(t,id))return;
  if(id==="q_all"){S.all=!S.all;render();await loadBills().catch(function(){});render();return}
  if(id==="addShop"){sheet(shopForm(null));return}
  if(id==="sf_save"){
@@ -417,14 +560,14 @@ document.addEventListener("click",async function(e){
  if(id==="sf_del"){
   if(S.delArm!=="s"){S.delArm="s";t.textContent="یقینی؟ تمام بل بھی حذف ہوں گے";return}
   var did=t.getAttribute("data-id");
-  S.shops=S.shops.filter(function(s){return s.id!==did});S.bills=S.bills.filter(function(b){return b.shop_id!==did});
+  S.bills.forEach(function(b){if(b.shop_id===did)bump(b.date,{sold:-n(b.weight),sold_amt:-n(b.amount)})});S.shops=S.shops.filter(function(s){return s.id!==did});S.bills=S.bills.filter(function(b){return b.shop_id!==did});
   queue("delShop",{id:did});closeSheet();render();return}
  if(id==="save"){
   var F=S.F,sh=shopOf(F.shop);if(!sh){toast("دکاندار منتخب کریں");return}
   if(!n(F.weight)&&!n(F.recv)){toast("وزن یا وصول رقم درج کریں");return}
   var wt=n(F.weight),rt=n(F.rate),rc=n(F.recv),amt=wt*rt,prev=n(sh.balance);
   var b={id:uid(),no:newNo(F.date),date:F.date,shop_id:F.shop,weight:wt,rate:rt,amount:amt,prev:prev,recv:rc,balance:prev+amt-rc};
-  S.bills.push(b);sh.balance=b.balance;queue("addBill",b);
+  S.bills.push(b);sh.balance=b.balance;bump(b.date,{sold:wt,sold_amt:amt});queue("addBill",b);
   F.weight="";F.recv="";render();openInvoice(b);return}
  var act=t.getAttribute&&t.getAttribute("data-act");
  if(act==="scan"){openScan();return}
@@ -435,7 +578,7 @@ document.addEventListener("click",async function(e){
  if(act==="delbill"){
   if(S.delArm!=="b"){S.delArm="b";t.textContent="یقینی؟ حذف";return}
   var cb=S.cur,cs=shopOf(cb.shop_id);S.bills=S.bills.filter(function(x){return x.id!==cb.id});
-  if(cs)cs.balance=n(cs.balance)-(n(cb.amount)-n(cb.recv));
+  if(cs)cs.balance=n(cs.balance)-(n(cb.amount)-n(cb.recv));bump(cb.date,{sold:-n(cb.weight),sold_amt:-n(cb.amount)});
   queue("delBill",{id:cb.id});closeSheet();render();return}
  var bl=t.closest&&t.closest("[data-bill]");
  if(bl){var bb=S.bills.find(function(x){return x.id===bl.getAttribute("data-bill")});if(bb){S.delArm=null;openInvoice(bb)}return}

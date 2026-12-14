@@ -90,6 +90,37 @@ module.exports = async (req, res) => {
       case "delBill":
         await sb("bills?id=eq." + enc(b.id), { method: "DELETE" });
         return res.json({ ok: true });
+      case "suppliers":
+        return res.json(await sb("supplier_balances?select=*&order=name.asc"));
+      case "addSupplier":
+        if (!String(b.name || "").trim() || !UUID.test(b.id || "")) return res.status(400).json({ error: "invalid" });
+        await sb("suppliers?on_conflict=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates" }, body: JSON.stringify({ id: b.id, name: b.name.trim(), phone: b.phone || null, opening: +b.opening || 0 }) });
+        return res.json({ ok: true });
+      case "updateSupplier":
+        await sb("suppliers?id=eq." + enc(b.id), { method: "PATCH", body: JSON.stringify({ name: String(b.name).trim(), phone: b.phone || null }) });
+        return res.json({ ok: true });
+      case "delSupplier":
+        await sb("suppliers?id=eq." + enc(b.id), { method: "DELETE" });
+        return res.json({ ok: true });
+      case "purchases": {
+        let q = "purchases?select=*&order=date.desc,created_at.desc&limit=500";
+        if (b.date) q += "&date=eq." + enc(b.date);
+        if (b.supplier) q += "&supplier_id=eq." + enc(b.supplier);
+        return res.json(await sb(q));
+      }
+      case "addPurchase": {
+        const kind = b.kind === "waste" ? "waste" : "buy", wt = +b.weight || 0, rt = +b.rate || 0, pd = +b.paid || 0;
+        if (!UUID.test(b.id || "") || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || "") || wt < 0 || rt < 0 || pd < 0) return res.status(400).json({ error: "invalid" });
+        if (kind === "buy" ? !UUID.test(b.supplier_id || "") || (!wt && !pd) : !wt) return res.status(400).json({ error: "invalid" });
+        const buy = kind === "buy";
+        await sb("purchases?on_conflict=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates" }, body: JSON.stringify({ id: b.id, date: b.date, kind, supplier_id: buy ? b.supplier_id : null, weight: wt, rate: buy ? rt : 0, amount: buy ? wt * rt : 0, paid: buy ? pd : 0, note: String(b.note || "").slice(0, 200) || null }) });
+        return res.json({ ok: true });
+      }
+      case "delPurchase":
+        await sb("purchases?id=eq." + enc(b.id), { method: "DELETE" });
+        return res.json({ ok: true });
+      case "stock":
+        return res.json(await sb("stock_daily?select=*&order=date.asc"));
       default:
         return res.status(400).json({ error: "action" });
     }
